@@ -1,7 +1,10 @@
 
 import struct
-
-HEADER_FORMAT = "!IIBBIH"
+SYN = 0x01
+ACK = 0x02
+FIN = 0x04
+DATA = 0x08
+HEADER_FORMAT = "!IIBIHH"
 
 
 class Packet:
@@ -17,8 +20,28 @@ class Packet:
         self.payload = payload
         self.checksum = 0
 
+    @staticmethod
+    def _validate_uint(value, bits, field_name):
+        if isinstance(value, bool) or not isinstance(value, int):
+           raise ValueError(f"{field_name} must be an integer")
+
+        if not 0 <= value < (1 << bits):
+           raise ValueError(f"{field_name} must fit in uint{bits}")
+
     def create_packet(self):
+
+       
+        if not isinstance(self.payload, bytes):
+           raise ValueError("payload must be bytes")
+
+        self._validate_uint(self.seq_num, 32, "seq_num")
+        self._validate_uint(self.ack_num, 32, "ack_num")
+        self._validate_uint(self.flags, 8, "flags")
+        self._validate_uint(self.window, 32, "window")
+
         payload_len = len(self.payload)
+        self._validate_uint(payload_len, 16, "payload_len")
+
 
         header = struct.pack(
             HEADER_FORMAT,
@@ -49,12 +72,18 @@ class Packet:
     @classmethod
     def parse_packet(cls, packet_data):
 
+        if not isinstance(packet_data, bytes):
+           return None
+
         if len(packet_data) < cls.HEADER_SIZE:
-            return None
+           return None
 
         header = packet_data[:cls.HEADER_SIZE]
 
-        fields = struct.unpack(cls.HEADER_FORMAT, header)
+        try:
+            fields = struct.unpack(cls.HEADER_FORMAT, header)
+        except struct.error:
+            return None
 
         seq_num = fields[0]
         ack_num = fields[1]
@@ -95,13 +124,18 @@ class Packet:
     @classmethod
     def verify_checksum(cls, packet_data):
 
+        if not isinstance(packet_data, bytes):
+            return False
+
         if len(packet_data) < cls.HEADER_SIZE:
             return False
 
         header = packet_data[:cls.HEADER_SIZE]
 
-        fields = list(struct.unpack(cls.HEADER_FORMAT, header))
-
+        try:
+           fields = list(struct.unpack(cls.HEADER_FORMAT, header))
+        except struct.error:
+            return False
         received_checksum = fields[5]
         payload_len = fields[4]
 
