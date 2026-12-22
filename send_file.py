@@ -13,3 +13,5 @@ def Chunk(file_path):
             print("Sequence Number:", seq_num)
             seq_num += 1
             yield seq_num, chunk
+for seq_num, chunk in Chunk("test.txt"):
+    pass
