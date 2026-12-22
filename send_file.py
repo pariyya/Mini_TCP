@@ -12,3 +12,4 @@ def Chunk(file_path):
             print("chunk_size:", len(chunk))
             print("Sequence Number:", seq_num)
             seq_num += 1
+            yield seq_num, chunk
