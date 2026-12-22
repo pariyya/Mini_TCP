@@ -1,7 +1,7 @@
 
 import struct
 
-HEADER_FORMAT = "!IIBBIH"
+HEADER_FORMAT = "!IIBIHH"
 
 
 class Packet:
