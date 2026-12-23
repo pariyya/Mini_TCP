@@ -1,89 +1,111 @@
 import socket
-from packet import Packet, SYN, ACK
+import sys
+from packet import Packet, SYN, ACK, DATA
+from send_file import Chunk
+from GBN import gbn
+RECEIVER_IP = "127.0.0.1"
+RECEIVER_PORT = 9000
+FILE_PATH = sys.argv[1] if len(sys.argv) > 1 else "sample.bin"
+
+SENDER_SEQ_NUM = 100
+MAX_RETRIES = 3
+
+receiver_address = (RECEIVER_IP, RECEIVER_PORT)
+
 sender_socket = socket.socket(
     socket.AF_INET,
     socket.SOCK_DGRAM
 )
 
-RECEIVER_IP = "127.0.0.1"
-RECEIVER_PORT = 5000
-
-max_retries = 3
+sender_socket.settimeout(2)
 
 connected = False
 
-receiver_address = (RECEIVER_IP, RECEIVER_PORT)
-
-sender_socket.settimeout(2)
-
 print("Sender is ready.")
 
-for i in range(max_retries):
+try:
+    for attempt in range(MAX_RETRIES):
 
-    print(f"Sending SYN - Attempt {i + 1}")
+        print(f"Sending SYN - Attempt {attempt + 1}")
 
-    syn_packet = Packet(
-        seq_num=100,
-        ack_num=0,
-        flags=SYN,
-        window=65535
-    )
+        syn_packet = Packet(
+            seq_num=SENDER_SEQ_NUM,
+            ack_num=0,
+            flags=SYN,
+            window=65535
+        )
 
-    sender_socket.sendto(
-        syn_packet.create_packet(),
-        receiver_address
-    ) 
+        sender_socket.sendto(
+            syn_packet.create_packet(),
+            receiver_address
+        )
 
-    try:
-        received_data, sender_address = sender_socket.recvfrom(1024)
-        if not Packet.verify_checksum(received_data):
-           print("Invalid checksum received.")
-           continue
+        try:
+            received_data, sender_address = sender_socket.recvfrom(1024)
 
-        syn_ack_packet = Packet.parse_packet(received_data)
+            if sender_address != receiver_address:
+                continue
 
-        if syn_ack_packet is None:
-           print("Invalid packet received.")
-           continue
+            if not Packet.verify_checksum(received_data):
+                print("Invalid checksum received.")
+                continue
 
-        if sender_address != receiver_address:
-            print("Response from unexpected address.")
-            continue
+            syn_ack_packet = Packet.parse_packet(received_data)
 
-        if (
-            syn_ack_packet.flags & SYN
-            and syn_ack_packet.flags & ACK
-            and syn_ack_packet.ack_num == 101
-        ):
+            if syn_ack_packet is None:
+                continue
 
-            print("Valid SYN-ACK received")
+            if (
+                syn_ack_packet.flags & SYN
+                and syn_ack_packet.flags & ACK
+                and syn_ack_packet.ack_num == SENDER_SEQ_NUM + 1
+            ):
 
-            ack_packet = Packet(
-                seq_num=101,
-                ack_num=syn_ack_packet.seq_num + 1,
-                flags=ACK,
-                window=65535
-            )
+                print("Valid SYN-ACK received")
 
-            sender_socket.sendto(
-                ack_packet.create_packet(),
-                receiver_address
-            )
+                ack_packet = Packet(
+                    seq_num=SENDER_SEQ_NUM + 1,
+                    ack_num=syn_ack_packet.seq_num + 1,
+                    flags=ACK,
+                    window=65535
+                )
 
-            print("ACK sent successfully.")
+                sender_socket.sendto(
+                    ack_packet.create_packet(),
+                    receiver_address
+                )
 
-            connected = True
-            break
+                print("ACK sent successfully.")
 
+                connected = True
+                break
+
+        except socket.timeout:
+            print("Timeout! No response from Receiver.")
+
+    if not connected:
+        print("Connection failed.")
+
+    else:
+        print("Handshake completed successfully.")
+
+        packets = [
+            Packet(seq, 0, DATA, 65535, chunk).create_packet()
+            for seq, chunk in Chunk(FILE_PATH)
+        ]
+
+        success = gbn(
+            sender_socket,
+            receiver_address,
+            packets,
+            initial_rwnd=syn_ack_packet.window
+        )
+
+        if success:
+            print("File transmission completed successfully.")
         else:
-            print("Invalid response received.")
+            print("File transmission failed.")
 
-    except socket.timeout:
-        print("Timeout! No response from Receiver.")
-
-if connected:
-    print("Handshake completed successfully.")
-else:
-    print("Connection failed.")
-
-sender_socket.close()
+finally:
+    sender_socket.close()
+    print("Sender socket closed.")

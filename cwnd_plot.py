@@ -1,8 +1,9 @@
-
+import matplotlib
+matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
 
-def plot_cwnd(cwnd_history):
+def plot_cwnd(cwnd_history, ssthresh_history):
 
     if not cwnd_history:
         print("No CWND data to plot.")
@@ -10,7 +11,10 @@ def plot_cwnd(cwnd_history):
 
     x = range(len(cwnd_history))
 
-    plt.plot(x, cwnd_history, marker="o")
+    plt.figure()
+    plt.plot(x, cwnd_history, marker="o", label="cwnd")
+    plt.step(x, ssthresh_history, where="post", linestyle="--", label="ssthresh")
+    plt.legend()
 
     plt.title("TCP Reno Congestion Window")
     plt.xlabel("Transmission Events")
@@ -18,4 +22,6 @@ def plot_cwnd(cwnd_history):
 
     plt.grid(True)
     plt.tight_layout()
-    plt.show()
+    plt.savefig("cwnd_plot.png")
+    plt.close()
+    print("Congestion control chart saved to cwnd_plot.png")

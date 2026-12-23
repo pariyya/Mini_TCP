@@ -10,9 +10,11 @@ class TCPReno:
         self.duplicate_ack_count = 0
         self.state = "SLOW_START"
         self.cwnd_history = [self.cwnd / MSS]
+        self.ssthresh_history = [self.ssthresh / MSS]
 
     def save_history(self):
         self.cwnd_history.append(self.cwnd / MSS)
+        self.ssthresh_history.append(self.ssthresh / MSS)
 
     def on_new_ack(self):
         

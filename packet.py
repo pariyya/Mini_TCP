@@ -1,12 +1,9 @@
-
 import struct
-
 SYN = 0x01
 ACK = 0x02
 FIN = 0x04
 DATA = 0x08
-
-
+ZWP = 0x10
 
 HEADER_FORMAT = "!IIBIHH"
 
