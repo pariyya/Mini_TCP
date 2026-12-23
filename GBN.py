@@ -5,10 +5,8 @@ from tcp_reno import TCPReno
 from cwnd_plot import plot_cwnd
 from rto import RTOEstimator
 
-
 MAX_RETRIES = 5
 PROBE_INTERVAL = 1
-
 
 def gbn(sender_socket, receiver_address, packets, initial_rwnd=5000):
 

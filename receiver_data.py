@@ -15,7 +15,6 @@ def receive_data(receiver_socket, sender_address, buffer, expected_seq):
 
         try:
             received_data, address = receiver_socket.recvfrom(65535)
-
             if address != sender_address:
                 continue
 

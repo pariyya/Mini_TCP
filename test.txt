@@ -1,3 +1,44 @@
-project 
-phase 2
-computer networks
+# T1
+send sample.binraw0.10
+0 0
+
+# T2
+send sample.bingbn000
+0
+
+
+# T3
+send sample.bin
+stop_and_wait0.1010
+0
+
+
+# T4
+send sample.bin
+stop_and_wait00.110
+0
+
+
+# T5
+send sample.bingbn0.05 0
+200
+
+# T6
+send sample.bingbn0010
+0.1
+
+# T7
+send sample.bingbn0.05 0
+150
+
+# T8
+# (T7ﺑﻼﻓﺎﺻﻠﻪﭘﺲﺍﺯ)plot
+
+# T9
+#  Receiver ﺑﺴ
+send sample.bin gbn 0 0 0 0
+
+# T10
+send missing.bin gbn 0 0 0
+0
+# exit
