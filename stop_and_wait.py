@@ -7,6 +7,9 @@ from packet import Packet, ACK
 def stop_and_wait(sender_socket, receiver_address, packets):
     rto_estimator = RTOEstimator()
     MAX_RETRIES = 3
+    packets_sent = 0
+    retransmissions = 0
+    timeouts = 0
 
     sender_socket.settimeout(rto_estimator.rto)
 
@@ -25,9 +28,14 @@ def stop_and_wait(sender_socket, receiver_address, packets):
 
             send_time = time.monotonic()
             sender_socket.sendto(packet_data, receiver_address)
+            packets_sent += 1
+
+            if attempt > 0:
+                retransmissions += 1
             print("Packet sent.")
 
             try:
+              while True:
                 ack, receiver_address_received = sender_socket.recvfrom(1024)
 
                 if receiver_address_received != receiver_address:
@@ -64,6 +72,7 @@ def stop_and_wait(sender_socket, receiver_address, packets):
                 break
 
             except socket.timeout:
+                timeouts += 1
                 print("Timeout! Resending packet.")
                 sender_socket.settimeout(rto_estimator.rto)
 
@@ -72,4 +81,7 @@ def stop_and_wait(sender_socket, receiver_address, packets):
             return False
 
     print("All packets sent successfully.")
+    print("Packets sent:", packets_sent)
+    print("Retransmissions:", retransmissions)
+    print("Timeouts:", timeouts)
     return True
