@@ -5,9 +5,10 @@ from rto import RTOEstimator
 from packet import Packet, ACK
 
 def stop_and_wait(sender_socket, receiver_address, packets):
-
-    TIMEOUT = 2
+    rto_estimator = RTOEstimator()
     MAX_RETRIES = 3
+
+    sender_socket.settimeout(rto_estimator.rto)
 
     sender_socket.settimeout(TIMEOUT)
 
