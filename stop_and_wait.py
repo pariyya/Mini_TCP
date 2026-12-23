@@ -10,30 +10,62 @@ def stop_and_wait(sender_socket, receiver_address, packets):
 
     sender_socket.settimeout(rto_estimator.rto)
 
-    sender_socket.settimeout(TIMEOUT)
+    
+    for packet_data in packets:
 
-    for packet in packets:
+        packet = Packet.parse_packet(packet_data)
+
+        if packet is None:
+           print("Invalid packet.")
+           return False
 
         acknowledged = False
 
         for attempt in range(MAX_RETRIES):
 
-            sender_socket.sendto(packet, receiver_address)
+            send_time = time.monotonic()
+            sender_socket.sendto(packet_data, receiver_address)
             print("Packet sent.")
 
             try:
                 ack, receiver_address_received = sender_socket.recvfrom(1024)
 
-                if ack.decode() == "ACK":
-                    print("ACK received.")
-                    acknowledged = True
-                    break
+                if receiver_address_received != receiver_address:
+                    print("Unexpected ACK source.")
+                    continue
 
-                else:
-                    print("Invalid ACK received.")
+                if not Packet.verify_checksum(ack):
+                    print("Invalid ACK checksum.")
+                    continue
+
+                ack_packet = Packet.parse_packet(ack)
+
+                if ack_packet is None:
+                    print("Invalid ACK packet.")
+                    continue
+
+                if not (ack_packet.flags & ACK):
+                    print("Received packet is not an ACK.")
+                    continue
+
+                if ack_packet.ack_num != packet.seq_num + 1:
+                   print("Incorrect ACK number.")
+                   continue
+
+                print("ACK received.")
+                acknowledged = True
+
+                if attempt == 0:
+                    sample_rtt = time.monotonic() - send_time
+                    new_rto = rto_estimator.update(sample_rtt)
+                    sender_socket.settimeout(new_rto)
+                    print(f"New RTO: {new_rto:.3f} seconds")
+
+                break
 
             except socket.timeout:
                 print("Timeout! Resending packet.")
+                sender_socket.settimeout(rto_estimator.rto)
 
         if not acknowledged:
             print("Packet delivery failed.")
