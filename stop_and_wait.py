@@ -26,9 +26,13 @@ def stop_and_wait(sock, address, packets, stats, isn):
                 except socket.timeout:
                     break
                 if source == address and Packet.verify_checksum(reply):
-                    ack = Packet.parse_packet(reply)
-                    acked = ack.flags == ACK and ack.ack_num == seq + 1
+                   ack = Packet.parse_packet(reply)
 
+                   if ack is not None:
+                        acked = (
+                            ack.flags == ACK
+                            and ack.ack_num == seq + 1
+                        )
             if acked:
                 if attempt == 0:
                     estimator.update(time.monotonic() - sent_at)
