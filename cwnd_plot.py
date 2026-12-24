@@ -4,7 +4,6 @@ import matplotlib.pyplot as plt
 
 
 def plot_cwnd(cwnd_history, ssthresh_history):
-
     if not cwnd_history:
         print("No CWND data to plot.")
         return

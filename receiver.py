@@ -1,4 +1,3 @@
-
 import hashlib
 import json
 import random
@@ -15,7 +14,6 @@ RECEIVE_WINDOW = 65535
 
 
 def serve():
-
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     sock.setsockopt(
         socket.SOL_SOCKET,
@@ -41,7 +39,6 @@ def serve():
     reply = None
 
     while True:
-
         sock.settimeout(1)
 
         try:
@@ -53,9 +50,7 @@ def serve():
         except ConnectionResetError:
             continue
 
-        
         if not Packet.verify_checksum(data):
-
             packet = Packet.parse_packet(data)
 
             if client == address and packet is not None:
@@ -68,17 +63,13 @@ def serve():
 
             continue
 
-        
         packet = Packet.parse_packet(data)
 
         if packet is None:
             print("[ERROR] Invalid packet received.")
             continue
 
-        
-
         if packet.flags == SYN:
-
             client = address
             isn = packet.seq_num
 
@@ -102,18 +93,12 @@ def serve():
                 address
             )
 
-            print("[CONN] SYN received -> SYN-ACK sent.")
-
             continue
 
-        
         if address != client:
             continue
 
-      
-
         if packet.flags == META:
-
             try:
                 new_meta = json.loads(packet.payload.decode())
 
@@ -143,12 +128,6 @@ def serve():
                     delay_ms=float(meta["delay_ms"])
                 )
 
-                print(
-                    f"[META] File: {meta['name']} | "
-                    f"Mode: {meta['mode']} | "
-                    f"Packets: {meta['packets']}"
-                )
-
                 sock.sendto(
                     message(META | ACK, {}),
                     address
@@ -157,10 +136,7 @@ def serve():
             except (ValueError, TypeError, KeyError):
                 print("[ERROR] Invalid META packet.")
 
-     
-
         elif packet.flags == ZWP and meta is not None:
-
             ack = Packet(
                 my_isn + 1,
                 expected,
@@ -173,46 +149,23 @@ def serve():
                 address
             )
 
-            print("[ZWP] Probe received -> Window update sent.")
-
-     
-
         elif packet.flags == DATA and meta is not None:
-
             seq = packet.seq_num
 
-            # حالت RAW: دریافت بدون ACK و بدون کنترل ترتیب
             if meta["mode"] == "raw":
-
                 chunks[seq] = packet.payload
                 continue
 
-          
             if seq == expected:
-
                 chunks[seq] = packet.payload
                 expected += 1
 
-                print(
-                    f"[DATA] Packet #{seq - isn} accepted."
-                )
-
-           
             elif seq > expected:
-
                 print(
                     f"[OUT_OF_ORDER] Expected Seq #{expected - isn}, "
                     f"got #{seq - isn} -> discarded."
                 )
 
-          
-            else:
-
-                print(
-                    f"[DUPLICATE] Packet #{seq - isn} received again."
-                )
-
-           
             ack = Packet(
                 my_isn + 1,
                 expected,
@@ -225,16 +178,8 @@ def serve():
                 address
             )
 
-          
-            reply.flush()
-
-      
-
         elif packet.flags == END and meta is not None:
-
             if report is None:
-
-              
                 content = b"".join(
                     chunks[seq]
                     for seq in sorted(chunks)
@@ -261,7 +206,7 @@ def serve():
                 )
 
                 print(
-                    f"[FILE] Saved {name} "
+                    f"Saved {name} "
                     f"({len(content)} bytes{extra})."
                 )
 
@@ -270,26 +215,18 @@ def serve():
                     "sha256": hashlib.sha256(content).hexdigest()
                 }
 
-           
             sock.sendto(
                 message(END | ACK, report),
                 address
             )
 
-       
-
         elif packet.flags == FIN:
-
-            print("[CONN] FIN received.")
-
             close_receiver(
                 sock,
                 address,
                 packet,
                 my_isn + 1
             )
-
-            print("[CONN] Connection closed.")
 
             client = None
             isn = None
@@ -302,7 +239,6 @@ def serve():
 
 
 if __name__ == "__main__":
-
     try:
         serve()
 

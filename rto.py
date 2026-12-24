@@ -1,5 +1,4 @@
 class RTOEstimator:
-
     def __init__(self):
         self.alpha = 0.125
         self.beta = 0.25
@@ -10,7 +9,6 @@ class RTOEstimator:
         self.rto = 0.5
 
     def update(self, sample_rtt):
-
         if self.estimated_rtt is None:
             self.estimated_rtt = sample_rtt
             self.dev_rtt = sample_rtt / 2
@@ -29,7 +27,7 @@ class RTOEstimator:
             )
 
         self.rto = max(
-            0.05,  
+            0.05,
             self.estimated_rtt + 4 * self.dev_rtt
         )
 

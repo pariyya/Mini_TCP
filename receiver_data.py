@@ -92,7 +92,7 @@ def receive_data(receiver_socket, sender_address, buffer, expected_seq):
                 print("Processed bytes:", len(payload))
                 print("Updated RWND:", buffer.get_rwnd())
 
-                
+
                 window_update = Packet(
                     seq_num=0,
                     ack_num=expected_seq,

@@ -11,7 +11,7 @@ def receive_sr(receiver_socket, sender_address, buffer, expected_seq):
     print("Receiver is ready to receive DATA (SR).")
     receiver_socket.settimeout(0.1)
 
-    reorder = {}  
+    reorder = {}
     last_consume_time = time.monotonic()
 
     def send_ack(ack_num):
@@ -31,20 +31,20 @@ def receive_sr(receiver_socket, sender_address, buffer, expected_seq):
                 continue
 
             if packet.flags & ZWP:
-                send_ack(0)  
+                send_ack(0)
 
             elif packet.flags & DATA:
                 seq = packet.seq_num
 
                 if seq < expected_seq or seq in reorder:
-                    send_ack(seq)  
+                    send_ack(seq)
 
                 elif seq == expected_seq:
                     if buffer.add_packet(seq, packet.payload):
                         expected_seq += 1
                         print("Packet accepted:", seq)
 
-                        
+
                         while expected_seq in reorder:
                             buffer.add_packet(expected_seq, reorder.pop(expected_seq))
                             print("Delivered from reorder buffer:", expected_seq)
@@ -55,7 +55,7 @@ def receive_sr(receiver_socket, sender_address, buffer, expected_seq):
                 else:
                     stored = sum(len(p) for p in reorder.values())
 
-                    
+
                     if stored + len(packet.payload) + MSS <= buffer.get_rwnd():
                         reorder[seq] = packet.payload
                         print("Buffered out-of-order packet:", seq)
@@ -66,5 +66,5 @@ def receive_sr(receiver_socket, sender_address, buffer, expected_seq):
 
         if time.monotonic() - last_consume_time >= CONSUME_INTERVAL:
             if buffer.remove_packet() is not None:
-                send_ack(0) 
+                send_ack(0)
             last_consume_time = time.monotonic()

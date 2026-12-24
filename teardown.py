@@ -33,7 +33,7 @@ def close_sender(sock, address, seq, rto=TIMEOUT):
                 break
             if packet.flags & FIN:
                 _send(sock, address, seq + 1, packet.seq_num + 1, ACK)
-                end = time.monotonic() + 2 * rto  # TIME_WAIT
+                end = time.monotonic() + 2 * rto
                 while time.monotonic() < end:
                     again = _receive(sock, address, max(0.01, end - time.monotonic()))
                     if again is not None and again.flags & FIN:

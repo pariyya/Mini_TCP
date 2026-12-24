@@ -29,9 +29,9 @@ def sr(sender_socket, receiver_address, packets, initial_rwnd=5000):
     last_seq = max(packet_by_seq)
 
     acked = set()
-    timers = {}             
-    retries = {}            
-    retransmitted = set()   
+    timers = {}
+    retries = {}
+    retransmitted = set()
     last_probe_time = 0
     rwnd = initial_rwnd
 
@@ -41,7 +41,7 @@ def sr(sender_socket, receiver_address, packets, initial_rwnd=5000):
 
     while send_base <= last_seq:
 
-        
+
         window_bytes = sum(size_by_seq[s] for s in range(send_base, next_seq_num))
         window_size = min(reno.cwnd, rwnd)
 
@@ -71,7 +71,7 @@ def sr(sender_socket, receiver_address, packets, initial_rwnd=5000):
 
                 if ack_packet is not None and ack_packet.flags & ACK:
                     rwnd = ack_packet.window
-                    ack_num = ack_packet.ack_num  # SR: the packet that arrived
+                    ack_num = ack_packet.ack_num
 
                     if ack_num in timers:
                         sent_at = timers.pop(ack_num)

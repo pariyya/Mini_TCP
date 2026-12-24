@@ -9,7 +9,6 @@ HEADER_FORMAT = "!IIBIHH"
 
 
 class Packet:
-
     HEADER_FORMAT = HEADER_FORMAT
     HEADER_SIZE = struct.calcsize(HEADER_FORMAT)
 
@@ -30,8 +29,6 @@ class Packet:
            raise ValueError(f"{field_name} must fit in uint{bits}")
 
     def create_packet(self):
-
-       
         if not isinstance(self.payload, bytes):
            raise ValueError("payload must be bytes")
 
@@ -42,7 +39,6 @@ class Packet:
 
         payload_len = len(self.payload)
         self._validate_uint(payload_len, 16, "payload_len")
-
 
         header = struct.pack(
             HEADER_FORMAT,
@@ -72,7 +68,6 @@ class Packet:
 
     @classmethod
     def parse_packet(cls, packet_data):
-
         if not isinstance(packet_data, bytes):
            return None
 
@@ -105,14 +100,12 @@ class Packet:
 
     @staticmethod
     def calculate_checksum(data):
-
         if len(data) % 2 == 1:
             data += b'\x00'
 
         total = 0
 
         for i in range(0, len(data), 2):
-
             word = (data[i] << 8) | data[i + 1]
 
             total += word
@@ -124,7 +117,6 @@ class Packet:
 
     @classmethod
     def verify_checksum(cls, packet_data):
-
         if not isinstance(packet_data, bytes):
             return False
 

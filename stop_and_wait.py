@@ -1,96 +1,44 @@
 import socket
 import time
+
 from packet import Packet, ACK
 from rto import RTOEstimator
 
-MAX_RETRIES = 3
-def stop_and_wait(
-    sender_socket,
-    receiver_address,
-    packets,
-    stats=None,
-    isn=None
-):
+MAX_RETRIES = 8
 
-    rto_estimator = RTOEstimator()
 
-    if stats is not None:
-        stats["estimator"] = rto_estimator
+def stop_and_wait(sock, address, packets, stats, isn):
+    estimator = stats["estimator"] = RTOEstimator()
 
-    for packet_data in packets:
-
-        packet = Packet.parse_packet(packet_data)
-
-        if packet is None:
-            print("Invalid packet.")
-            return False
-
-        acknowledged = False
+    for data in packets:
+        seq = Packet.parse_packet(data).seq_num
 
         for attempt in range(MAX_RETRIES):
+            sent_at = time.monotonic()
+            sock.sendto(data, address)
+            deadline = sent_at + estimator.rto
+            acked = False
 
-            sender_socket.settimeout(rto_estimator.rto)
-
-            send_time = time.monotonic()
-
-            sender_socket.sendto(packet_data, receiver_address)
-
-            print("Packet sent:", packet.seq_num)
-
-            try:
-
-                while True:
-
-                    ack_data, address = sender_socket.recvfrom(65535)
-
-                    if address != receiver_address:
-                        continue
-
-                    if not Packet.verify_checksum(ack_data):
-                        print("Invalid ACK checksum.")
-                        continue
-
-                    ack_packet = Packet.parse_packet(ack_data)
-
-                    if ack_packet is None:
-                        continue
-
-                    if not (ack_packet.flags & ACK):
-                        continue
-
-                    if ack_packet.ack_num != packet.seq_num + 1:
-                        continue
-
-                    print("ACK received:", ack_packet.ack_num)
-
-                    acknowledged = True
-
-                   
-                    if attempt == 0:
-
-                        sample_rtt = time.monotonic() - send_time
-
-                        new_rto = rto_estimator.update(sample_rtt)
-
-                        print(f"New RTO: {new_rto:.3f} seconds")
-
+            while not acked and time.monotonic() < deadline:
+                sock.settimeout(max(0.001, deadline - time.monotonic()))
+                try:
+                    reply, source = sock.recvfrom(1024)
+                except socket.timeout:
                     break
+                if source == address and Packet.verify_checksum(reply):
+                    ack = Packet.parse_packet(reply)
+                    acked = ack.flags == ACK and ack.ack_num == seq + 1
 
-            except socket.timeout:
-
-                print("Timeout! Resending packet.")
-
-                if stats is not None:
-                    stats["timeouts"] += 1
-
-            if acknowledged:
+            if acked:
+                if attempt == 0:
+                    estimator.update(time.monotonic() - sent_at)
+                if attempt:
+                    print(f"[ACK] Seq #{seq - isn} confirmed")
                 break
 
-        if not acknowledged:
-
-            print("Packet delivery failed.")
+            stats["timeouts"] += 1
+            print(f"[TIMEOUT] Seq #{seq - isn} (RTO = {estimator.rto * 1000:.1f} ms) "
+                  f"-> [RETRANSMIT] Seq #{seq - isn}")
+        else:
             return False
-
-    print("All packets sent successfully.")
-
     return True
