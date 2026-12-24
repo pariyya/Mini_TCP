@@ -2,245 +2,148 @@ import hashlib
 import json
 import random
 import socket
+import time
 
 from channel import ChannelSocket
 from control import META, END, message
+from flow_control import ReceiveBuffer
 from packet import Packet, SYN, ACK, FIN, DATA, ZWP
 from teardown import close_receiver
 
-
 PORT = 9000
-RECEIVE_WINDOW = 65535
+WINDOW = 65535
+MSS = 1000
+FLOW_BUFFER = 4000
+READ_INTERVAL = 0.02
 
 
-def serve():
+def serve(flow=False):
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    sock.setsockopt(
-        socket.SOL_SOCKET,
-        socket.SO_RCVBUF,
-        4 * 1024 * 1024
-    )
-
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4 * 1024 * 1024)
     sock.bind(("127.0.0.1", PORT))
+    print(f"Mini-TCP Receiver ready on port {PORT}.", flush=True)
 
-    print(
-        f"Mini-TCP Receiver ready on port {PORT}.",
-        flush=True
-    )
+    client = meta = buffer = None
+    isn = 0
+    last_read = time.monotonic()
 
-    client = None
-    isn = None
-    my_isn = None
+    def window():
+        return buffer.get_rwnd() if flow else WINDOW
 
-    meta = None
-    chunks = {}
-    expected = None
-    report = None
-    reply = None
+    def send_ack(number):
+        reply.sendto(Packet(my_isn + 1, number, ACK, window()).create_packet(), client)
+
+    def current_ack():
+        return 0 if meta["mode"] == "sr" else expected
+
+    def deliver(payload):
+        return not flow or buffer.add_packet(expected, payload)
 
     while True:
-        sock.settimeout(1)
+        if flow and client and meta and time.monotonic() - last_read >= READ_INTERVAL:
+            last_read = time.monotonic()
+            free = buffer.get_rwnd()
+            if buffer.remove_packet() is not None and free < MSS:
+                send_ack(current_ack())
 
+        sock.settimeout(READ_INTERVAL if flow and client else 1)
         try:
             data, address = sock.recvfrom(65535)
-
-        except socket.timeout:
-            continue
-
-        except ConnectionResetError:
-            continue
-
-        if not Packet.verify_checksum(data):
-            packet = Packet.parse_packet(data)
-
-            if client == address and packet is not None:
-                print(
-                    f"[CKSUM_ERR] Seq #{packet.seq_num - isn} "
-                    "corrupted -> packet discarded."
-                )
-            else:
-                print("[CKSUM_ERR] Corrupted packet discarded.")
-
+        except (socket.timeout, ConnectionResetError):
             continue
 
         packet = Packet.parse_packet(data)
-
-        if packet is None:
-            print("[ERROR] Invalid packet received.")
+        if not Packet.verify_checksum(data):
+            if address == client and packet is not None:
+                print(f"[CKSUM_ERR] Seq #{packet.seq_num - isn} corrupted -> packet discarded.")
+            else:
+                print("[CKSUM_ERR] Corrupted packet discarded.")
             continue
 
         if packet.flags == SYN:
-            client = address
-            isn = packet.seq_num
-
+            client, isn = address, packet.seq_num
             my_isn = random.randrange(1, 100000)
-
-            meta = None
-            chunks = {}
-            expected = isn + 1
-            report = None
-            reply = None
-
-            syn_ack = Packet(
-                my_isn,
-                isn + 1,
-                SYN | ACK,
-                RECEIVE_WINDOW
-            )
-
-            sock.sendto(
-                syn_ack.create_packet(),
-                address
-            )
-
+            buffer = ReceiveBuffer(FLOW_BUFFER)
+            meta, chunks, expected, report = None, {}, isn + 1, None
+            sock.sendto(Packet(my_isn, isn + 1, SYN | ACK, window()).create_packet(), address)
             continue
 
         if address != client:
             continue
 
         if packet.flags == META:
-            try:
-                new_meta = json.loads(packet.payload.decode())
+            meta = json.loads(packet.payload.decode())
+            reply = ChannelSocket(sock, delay_ms=meta["delay_ms"])
+            sock.sendto(message(META | ACK, {}), address)
 
-                required = {
-                    "mode",
-                    "name",
-                    "packets",
-                    "delay_ms"
-                }
+        elif meta is None:
+            continue
 
-                if not required.issubset(new_meta):
-                    print("[ERROR] Invalid META information.")
-                    continue
+        elif packet.flags == ZWP:
+            send_ack(current_ack())
 
-                if new_meta["mode"] not in (
-                    "raw",
-                    "stop_and_wait",
-                    "gbn"
-                ):
-                    print("[ERROR] Unsupported transfer mode.")
-                    continue
-
-                meta = new_meta
-
-                reply = ChannelSocket(
-                    sock,
-                    delay_ms=float(meta["delay_ms"])
-                )
-
-                sock.sendto(
-                    message(META | ACK, {}),
-                    address
-                )
-
-            except (ValueError, TypeError, KeyError):
-                print("[ERROR] Invalid META packet.")
-
-        elif packet.flags == ZWP and meta is not None:
-            ack = Packet(
-                my_isn + 1,
-                expected,
-                ACK,
-                RECEIVE_WINDOW
-            )
-
-            sock.sendto(
-                ack.create_packet(),
-                address
-            )
-
-        elif packet.flags == DATA and meta is not None:
+        elif packet.flags == DATA:
             seq = packet.seq_num
+            mode = meta["mode"]
 
-            if meta["mode"] == "raw":
+            if mode == "raw":
                 chunks[seq] = packet.payload
-                continue
 
-            if seq == expected:
-                chunks[seq] = packet.payload
-                expected += 1
+            elif mode == "sr":
+                if seq < expected or seq in chunks:
+                    send_ack(seq)
+                elif seq == expected:
+                    if deliver(packet.payload):
+                        chunks[seq] = packet.payload
+                        expected += 1
+                        while expected in chunks and deliver(chunks[expected]):
+                            expected += 1
+                        send_ack(seq)
+                else:
+                    waiting = sum(len(chunks[s]) for s in chunks if s > expected)
+                    if not flow or waiting + len(packet.payload) + MSS <= buffer.get_rwnd():
+                        chunks[seq] = packet.payload
+                        print(f"[BUFFERED] Seq #{seq - isn} out of order (SR).")
+                        send_ack(seq)
 
-            elif seq > expected:
-                print(
-                    f"[OUT_OF_ORDER] Expected Seq #{expected - isn}, "
-                    f"got #{seq - isn} -> discarded."
-                )
+            else:
+                if seq == expected:
+                    if deliver(packet.payload):
+                        chunks[seq] = packet.payload
+                        expected += 1
+                elif seq > expected:
+                    print(f"[OUT_OF_ORDER] Expected Seq #{expected - isn}, got #{seq - isn} "
+                          f"-> discarded, resent ACK #{expected - isn}.")
+                send_ack(expected)
 
-            ack = Packet(
-                my_isn + 1,
-                expected,
-                ACK,
-                RECEIVE_WINDOW
-            )
-
-            reply.sendto(
-                ack.create_packet(),
-                address
-            )
-
-        elif packet.flags == END and meta is not None:
+        elif packet.flags == END:
             if report is None:
-                content = b"".join(
-                    chunks[seq]
-                    for seq in sorted(chunks)
-                )
-
+                content = b"".join(chunks[s] for s in sorted(chunks))
                 name = "recv_" + meta["name"]
-
                 try:
                     with open(name, "wb") as file:
                         file.write(content)
-
                 except OSError as error:
-                    print("[ERROR] Cannot save file:", error)
+                    print("Cannot save file:", error)
                     continue
-
-                missing = max(
-                    0,
-                    meta["packets"] - len(chunks)
-                )
-
-                extra = (
-                    f" - missing {missing} packets"
-                    if missing else ""
-                )
-
-                print(
-                    f"Saved {name} "
-                    f"({len(content)} bytes{extra})."
-                )
-
-                report = {
-                    "size": len(content),
-                    "sha256": hashlib.sha256(content).hexdigest()
-                }
-
-            sock.sendto(
-                message(END | ACK, report),
-                address
-            )
+                missing = max(0, meta["packets"] - len(chunks))
+                extra = f" - missing {missing} packets" if missing else ""
+                print(f"Saved {name} ({len(content)} bytes{extra}).")
+                report = {"size": len(content), "sha256": hashlib.sha256(content).hexdigest()}
+            sock.sendto(message(END | ACK, report), address)
 
         elif packet.flags == FIN:
-            close_receiver(
-                sock,
-                address,
-                packet,
-                my_isn + 1
-            )
+            reply.flush()
+            close_receiver(sock, address, packet, my_isn + 1)
+            client = meta = None
 
-            client = None
-            isn = None
-            my_isn = None
-            meta = None
-            chunks = {}
-            expected = None
-            report = None
-            reply = None
+
+def run(flow=False):
+    try:
+        serve(flow)
+    except KeyboardInterrupt:
+        print("\nReceiver stopped.")
 
 
 if __name__ == "__main__":
-    try:
-        serve()
-
-    except KeyboardInterrupt:
-        print("\nReceiver stopped.")
+    run()

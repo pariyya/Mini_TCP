@@ -87,7 +87,7 @@ def gbn(sender_socket, receiver_address, packets, initial_rwnd=65535, stats=None
                     receiver_address
                 )
 
-                print("Zero Window Probe sent.")
+                print("[FLOW] Sending Zero Window Probe...")
 
                 last_probe_time = current_time
 
@@ -116,6 +116,11 @@ def gbn(sender_socket, receiver_address, packets, initial_rwnd=65535, stats=None
 
             old_rwnd = rwnd
             rwnd = ack_packet.window
+
+            if rwnd == 0 and old_rwnd > 0:
+                print("[FLOW] Receiver advertised rwnd = 0 -> pausing data transmission")
+            elif rwnd > 0 and old_rwnd == 0:
+                print(f"[FLOW] Receiver advertised rwnd = {rwnd} -> resuming transmission")
 
             if ack_num > send_base:
                 sent_at = send_times.get(ack_num - 1)
@@ -153,7 +158,6 @@ def gbn(sender_socket, receiver_address, packets, initial_rwnd=65535, stats=None
 
                             timer_start = time.monotonic()
                 if old_rwnd == 0 and rwnd > 0:
-                    print("Receiver window reopened!")
 
                     if send_base < next_seq_num:
                         timer_start = time.monotonic()

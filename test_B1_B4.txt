@@ -1,0 +1,2 @@
+# B1
+ send sample.bin gbn 0 0 10 0

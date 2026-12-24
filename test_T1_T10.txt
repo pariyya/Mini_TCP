@@ -1,0 +1,102 @@
+# T1
+send sample.bin raw 0.1 0 0 0
+Mode : raw
+Status : OK
+File : sample.bin (512000 bytes)
+Packets Sent : 512 (Retransmissions: 0, FastRtx: 0, Timeouts: 0)
+Completion Time : 0.38 s
+Throughput : 1300.48 KiB/s | Goodput: 1163.32 KiB/s
+Final EstRTT : - | Final RTO: -
+Integrity : MISMATCH
+
+# T2
+ send sample.bin gbn 0 0 0 0
+ Mode : gbn
+Status : OK
+File : sample.bin (512000 bytes)
+Packets Sent : 512 (Retransmissions: 0, FastRtx: 0, Timeouts: 0)
+Completion Time : 0.04 s
+Throughput : 11581.55 KiB/s | Goodput: 11581.55 KiB/s
+Final EstRTT : 2.1 ms | Final RTO: 50.0 ms
+Integrity : MATCH
+
+# T3
+send sample.bin stop_and_wait 0.1 0 10 0
+Mode : stop_and_wait
+Status : OK
+File : sample.bin (512000 bytes)
+Packets Sent : 581 (Retransmissions: 69, FastRtx: 0, Timeouts: 69)
+Completion Time : 15.30 s
+Throughput : 37.09 KiB/s | Goodput: 32.69 KiB/s
+Final EstRTT : 22.0 ms | Final RTO: 50.0 ms
+Integrity : MATCH
+
+# T4
+ send sample.bin stop_and_wait 0 0.1 10 0
+ Mode : stop_and_wait
+Status : OK
+File : sample.bin (512000 bytes)
+Packets Sent : 565 (Retransmissions: 53, FastRtx: 0, Timeouts: 53)
+Completion Time : 14.32 s
+Throughput : 38.54 KiB/s | Goodput: 34.93 KiB/s
+Final EstRTT : 21.7 ms | Final RTO: 50.0 ms
+Integrity : MATCH
+
+# T5
+ send sample.bin gbn 0.05 0 20 0
+ Mode : gbn
+Status : OK
+File : sample.bin (512000 bytes)
+Packets Sent : 702 (Retransmissions: 190, FastRtx: 21, Timeouts: 19)
+Completion Time : 7.11 s
+Throughput : 96.45 KiB/s | Goodput: 70.35 KiB/s
+Final EstRTT : 42.1 ms | Final RTO: 50.0 ms
+Integrity : MATCH
+
+# T6
+send sample.bin gbn 0 0 10 0.1
+Mode : gbn
+Status : OK
+File : sample.bin (512000 bytes)
+Packets Sent : 769 (Retransmissions: 257, FastRtx: 33, Timeouts: 50)
+Completion Time : 10.59 s
+Throughput : 70.91 KiB/s | Goodput: 47.21 KiB/s
+Final EstRTT : 22.1 ms | Final RTO: 50.0 ms
+Integrity : MATCH
+
+# T7
+ send sample.bin gbn 0.05 0 15 0
+ Mode : gbn
+Status : OK
+File : sample.bin (512000 bytes)
+Packets Sent : 734 (Retransmissions: 222, FastRtx: 29, Timeouts: 32)
+Completion Time : 9.03 s
+Throughput : 79.35 KiB/s | Goodput: 55.35 KiB/s
+Final EstRTT : 32.2 ms | Final RTO: 50.0 ms
+Integrity : MATCH
+
+# T8
+Enter command: plot
+Congestion control chart saved to cwnd_plot.png
+
+# T9
+ send sample.bin gbn 0 0 0 0
+ Mode : gbn
+Status : CONNECTION_ERROR
+File : sample.bin (512000 bytes)
+Packets Sent : 0 (Retransmissions: 0, FastRtx: 0, Timeouts: 5)
+Completion Time : 0.00 s
+Throughput : - | Goodput: -
+Final EstRTT : - | Final RTO: -
+Integrity : -
+
+# T10
+ send missing.bin gbn 0 0 0 0
+ Mode : -
+Status : INVALID_INPUT
+File : missing.bin
+Packets Sent : -
+Completion Time : -
+Throughput : - | Goodput: -
+Final EstRTT : - | Final RTO: -
+Integrity : -

@@ -8,18 +8,19 @@ from channel import ChannelSocket
 from control import META, END, request
 from cwnd_plot import plot_cwnd
 from GBN import gbn
+from selective_repeat import sr
 from packet import Packet, SYN, ACK, DATA
 from send_file import Chunk
 from stop_and_wait import stop_and_wait
 from teardown import close_sender
-
+from dashboard import Dashboard
 RECEIVER = ("127.0.0.1", 9000)
 MODES = {"raw": "raw", "wait_and_stop": "stop_and_wait",
-         "stop_and_wait": "stop_and_wait", "gbn": "gbn"}
+         "stop_and_wait": "stop_and_wait", "gbn": "gbn", "sr": "sr"}
 SYN_TRIES = 5
 
 last_reno = None
-
+dashboard = Dashboard()
 
 def handshake(sock, isn):
     sock.settimeout(0.5)
@@ -58,7 +59,15 @@ def send(path, mode, loss, corrupt, delay, reorder):
                for seq, chunk in Chunk(path, isn)]
     name = os.path.basename(path)
     label = f"{name} ({size} bytes)"
-
+    dashboard.update_dashboard(
+    mode=mode,
+    filename=name,
+    sent=0,
+    ack=0,
+    retries=0,
+    progress=0,
+    status="Starting transmission..."
+   )
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     channel = ChannelSocket(sock, loss, corrupt, delay, reorder, isn)
     stats = {"timeouts": 0, "fast": 0, "reno": None, "estimator": None}
@@ -85,8 +94,8 @@ def send(path, mode, loss, corrupt, delay, reorder):
                 for data in packets:
                     channel.sendto(data, RECEIVER)
                     time.sleep(0.0002)
-            elif mode == "gbn":
-                ok = gbn(channel, RECEIVER, packets, stats=stats, isn=isn)
+            elif mode in ("gbn", "sr"):
+                ok = (gbn if mode == "gbn" else sr)(channel, RECEIVER, packets, stats=stats, isn=isn)
                 last_reno = stats["reno"]
             else:
                 ok = stop_and_wait(channel, RECEIVER, packets, stats, isn)
@@ -133,7 +142,7 @@ def main():
 
         if words == ["plot"]:
             if last_reno is None:
-                print("No gbn transfer to plot.")
+                print("No gbn or sr transfer to plot.")
             else:
                 plot_cwnd(last_reno.cwnd_history, last_reno.ssthresh_history)
             continue
