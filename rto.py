@@ -26,9 +26,6 @@ class RTOEstimator:
                 + self.alpha * sample_rtt
             )
 
-        self.rto = max(
-            0.05,
-            self.estimated_rtt + 4 * self.dev_rtt
-        )
+        self.rto = self.estimated_rtt + 4 * self.dev_rtt
 
         return self.rto
