@@ -1,3 +1,4 @@
+import os
 import queue
 import random
 import threading
@@ -19,6 +20,7 @@ class ChannelSocket:
         self.timers = []
         self.data_attempts = 0
         self.data_bytes = 0
+        self.drop_once = {int(n) for n in os.environ.get("MINITCP_DROP", "").split(",") if n}
         self.outbox = queue.Queue()
         if self.delay > 0:
             threading.Thread(target=self._worker, daemon=True).start()
@@ -49,7 +51,9 @@ class ChannelSocket:
         self.data_bytes += len(packet.payload)
         number = packet.seq_num - self.isn
 
-        if random.random() < self.loss:
+        forced = number in self.drop_once
+        self.drop_once.discard(number)
+        if forced or random.random() < self.loss:
             print(f"[LOSS] Seq #{number} dropped by channel"
                   + (" (raw UDP: no retransmission)" if self.raw else ""))
             return len(data)

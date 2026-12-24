@@ -21,7 +21,7 @@ def request(sock, address, flags, info):
             sock.settimeout(max(0.01, deadline - time.monotonic()))
             try:
                 data, source = sock.recvfrom(65535)
-            except socket.timeout:
+            except (socket.timeout, ConnectionResetError):
                 break
             if source == address and Packet.verify_checksum(data):
                 packet = Packet.parse_packet(data)

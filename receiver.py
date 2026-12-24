@@ -2,6 +2,7 @@ import hashlib
 import json
 import random
 import socket
+import sys
 import time
 
 from channel import ChannelSocket
@@ -61,6 +62,9 @@ def serve(flow=False):
             continue
 
         if packet.flags == SYN:
+            if address == client and packet.seq_num == isn:
+                sock.sendto(Packet(my_isn, isn + 1, SYN | ACK, window()).create_packet(), address)
+                continue
             client, isn = address, packet.seq_num
             my_isn = random.randrange(1, 100000)
             buffer = ReceiveBuffer(FLOW_BUFFER)
@@ -146,4 +150,4 @@ def run(flow=False):
 
 
 if __name__ == "__main__":
-    run()
+    run(flow="flow" in sys.argv)

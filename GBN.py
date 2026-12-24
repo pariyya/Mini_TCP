@@ -172,7 +172,7 @@ def gbn(sender_socket, receiver_address, packets, initial_rwnd=65535, stats=None
                     if send_base < next_seq_num:
                         timer_start = time.monotonic()
 
-        except socket.timeout:
+        except (socket.timeout, ConnectionResetError):
             pass
 
         if (
@@ -189,6 +189,7 @@ def gbn(sender_socket, receiver_address, packets, initial_rwnd=65535, stats=None
                 return False
 
             reno.on_timeout()
+            estimator.backoff()
             send_times.clear()
 
             print(f"[TIMEOUT] Seq #{send_base - isn} -> [RETRANSMIT] Window "

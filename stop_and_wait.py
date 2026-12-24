@@ -23,7 +23,7 @@ def stop_and_wait(sock, address, packets, stats, isn):
                 sock.settimeout(max(0.001, deadline - time.monotonic()))
                 try:
                     reply, source = sock.recvfrom(1024)
-                except socket.timeout:
+                except (socket.timeout, ConnectionResetError):
                     break
                 if source == address and Packet.verify_checksum(reply):
                    ack = Packet.parse_packet(reply)
@@ -43,6 +43,7 @@ def stop_and_wait(sock, address, packets, stats, isn):
             stats["timeouts"] += 1
             print(f"[TIMEOUT] Seq #{seq - isn} (RTO = {estimator.rto * 1000:.1f} ms) "
                   f"-> [RETRANSMIT] Seq #{seq - isn}")
+            estimator.backoff()
         else:
             return False
     return True

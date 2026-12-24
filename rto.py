@@ -26,6 +26,9 @@ class RTOEstimator:
                 + self.alpha * sample_rtt
             )
 
-        self.rto = self.estimated_rtt + 4 * self.dev_rtt
+        self.rto = max(0.03, self.estimated_rtt + 4 * self.dev_rtt)
 
         return self.rto
+
+    def backoff(self):
+        self.rto = min(self.rto * 2, 4.0)

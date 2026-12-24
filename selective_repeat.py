@@ -66,7 +66,7 @@ def sr(sock, address, packets, initial_rwnd=65535, stats=None, isn=0):
                         reno.on_new_ack()
                         while base in acked:
                             base += 1
-        except socket.timeout:
+        except (socket.timeout, ConnectionResetError):
             pass
 
         for seq, sent_at in list(timers.items()):
@@ -77,6 +77,7 @@ def sr(sock, address, packets, initial_rwnd=65535, stats=None, isn=0):
                 return False
             stats["timeouts"] += 1
             reno.on_timeout()
+            estimator.backoff()
             print(f"[TIMEOUT] Seq #{seq - isn} -> [RETRANSMIT] Only Seq #{seq - isn}")
             sock.sendto(by_seq[seq], address)
             timers[seq] = time.monotonic()
