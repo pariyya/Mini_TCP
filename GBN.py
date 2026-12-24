@@ -1,19 +1,26 @@
+
 import socket
 import time
+
 from packet import Packet, ACK, ZWP
 from tcp_reno import TCPReno
 from cwnd_plot import plot_cwnd
 from rto import RTOEstimator
 
+
 MAX_RETRIES = 5
 PROBE_INTERVAL = 1
 
-def gbn(sender_socket, receiver_address, packets, initial_rwnd=5000):
+
+def gbn(sender_socket, receiver_address, packets,
+        initial_rwnd=5000, stats=None, isn=None):
 
     if not packets:
         return True
 
+    # آماده‌سازی بسته‌ها
     packet_by_seq = {}
+    packet_sizes = {}
 
     for data in packets:
         packet = Packet.parse_packet(data)
@@ -23,19 +30,33 @@ def gbn(sender_socket, receiver_address, packets, initial_rwnd=5000):
             return False
 
         packet_by_seq[packet.seq_num] = data
+        packet_sizes[packet.seq_num] = len(packet.payload)
 
-    send_base = min(packet_by_seq)
+    sequences = sorted(packet_by_seq)
+    for i in range(1, len(sequences)):
+        if sequences[i] != sequences[i - 1] + 1:
+            print("Invalid sequence numbers: packets must be consecutive.")
+            return False
+
+    send_base = sequences[0]
     next_seq_num = send_base
-    last_seq = max(packet_by_seq)
+    last_seq = sequences[-1]
 
     retries = 0
     timer_start = None
     last_probe_time = 0
 
     rwnd = initial_rwnd
+
     reno = TCPReno()
     estimator = RTOEstimator()
-    send_times = {}  
+
+    send_times = {}
+    retransmitted = set()
+
+    if stats is not None:
+        stats["reno"] = reno
+        stats["estimator"] = estimator
 
     sender_socket.settimeout(0.1)
 
@@ -43,63 +64,70 @@ def gbn(sender_socket, receiver_address, packets, initial_rwnd=5000):
 
     while send_base <= last_seq:
 
+      
         inflight_bytes = sum(
-            len(Packet.parse_packet(packet_by_seq[seq]).payload)
+            packet_sizes[seq]
             for seq in range(send_base, next_seq_num)
         )
+
+       
         window_size = min(reno.cwnd, rwnd)
 
         while next_seq_num <= last_seq:
 
-            packet = Packet.parse_packet(packet_by_seq[next_seq_num])
-            packet_size = len(packet.payload)
+            packet_size = packet_sizes[next_seq_num]
 
             if inflight_bytes + packet_size > window_size:
                 break
 
-            if timer_start is None:
-                timer_start = time.monotonic()
+            data = packet_by_seq[next_seq_num]
 
-            sender_socket.sendto(
-                packet_by_seq[next_seq_num],
-                receiver_address
-            )
+            sender_socket.sendto(data, receiver_address)
 
             print("Sending packet:", next_seq_num)
+
             send_times[next_seq_num] = time.monotonic()
+
+            if timer_start is None:
+                timer_start = time.monotonic()
 
             inflight_bytes += packet_size
             next_seq_num += 1
 
-        if rwnd == 0 or (
-            send_base == next_seq_num
-            and next_seq_num <= last_seq
-            and len(Packet.parse_packet(packet_by_seq[next_seq_num]).payload) > rwnd
-        ):
+        
+        should_probe = (
+            rwnd == 0
+            or (
+                send_base == next_seq_num
+                and next_seq_num <= last_seq
+                and packet_sizes[next_seq_num] > rwnd
+            )
+        )
 
-            current_time = time.monotonic()
+        current_time = time.monotonic()
 
-            if current_time - last_probe_time >= PROBE_INTERVAL:
+        if should_probe and current_time - last_probe_time >= PROBE_INTERVAL:
 
-                probe_packet = Packet(
-                    seq_num=next_seq_num,
-                    ack_num=0,
-                    flags=ZWP,
-                    window=0,
-                    payload=b""
-                )
+            probe_packet = Packet(
+                seq_num=next_seq_num,
+                ack_num=0,
+                flags=ZWP,
+                window=0,
+                payload=b""
+            )
 
-                sender_socket.sendto(
-                    probe_packet.create_packet(),
-                    receiver_address
-                )
+            sender_socket.sendto(
+                probe_packet.create_packet(),
+                receiver_address
+            )
 
-                print("Zero Window Probe sent.")
+            print("Zero Window Probe sent.")
 
-                last_probe_time = current_time
+            last_probe_time = current_time
 
+        
         try:
-            ack_data, address = sender_socket.recvfrom(1024)
+            ack_data, address = sender_socket.recvfrom(65535)
 
             if address != receiver_address:
                 continue
@@ -118,6 +146,7 @@ def gbn(sender_socket, receiver_address, packets, initial_rwnd=5000):
 
             ack_num = ack_packet.ack_num
 
+            
             if ack_num < send_base or ack_num > next_seq_num:
                 continue
 
@@ -126,14 +155,25 @@ def gbn(sender_socket, receiver_address, packets, initial_rwnd=5000):
 
             print("Advertised RWND:", rwnd)
 
+            
             if ack_num > send_base:
 
-                sent_at = send_times.get(ack_num - 1)
-                if sent_at is not None:
-                    estimator.update(time.monotonic() - sent_at)
+                
+                acknowledged_seq = ack_num - 1
 
+                if acknowledged_seq in send_times:
+                    if acknowledged_seq not in retransmitted:
+                        sample_rtt = (
+                            time.monotonic() - send_times[acknowledged_seq]
+                        )
+                        estimator.update(sample_rtt)
+
+                    send_times.pop(acknowledged_seq, None)
+
+                
                 for seq in range(send_base, ack_num):
                     send_times.pop(seq, None)
+                    retransmitted.discard(seq)
 
                 send_base = ack_num
                 retries = 0
@@ -143,14 +183,20 @@ def gbn(sender_socket, receiver_address, packets, initial_rwnd=5000):
                 print("New ACK:", ack_num)
                 print("CWND:", reno.cwnd)
 
+
                 if send_base < next_seq_num:
                     timer_start = time.monotonic()
                 else:
                     timer_start = None
 
+            
             elif ack_num == send_base:
 
-                if rwnd == old_rwnd and rwnd > 0 and send_base < next_seq_num:
+                if (
+                    rwnd == old_rwnd
+                    and rwnd > 0
+                    and send_base < next_seq_num
+                ):
 
                     result = reno.on_duplicate_ack()
 
@@ -160,14 +206,20 @@ def gbn(sender_socket, receiver_address, packets, initial_rwnd=5000):
 
                         print("Fast Retransmit!")
 
-                        if send_base < next_seq_num:
-                            send_times.clear()  # Karn: no ambiguous samples
-                            sender_socket.sendto(
-                                packet_by_seq[send_base],
-                                receiver_address
-                            )
+                        if stats is not None:
+                            stats["fast"] = stats.get("fast", 0) + 1
 
-                            timer_start = time.monotonic()
+                        
+                        sender_socket.sendto(
+                            packet_by_seq[send_base],
+                            receiver_address
+                        )
+
+                        retransmitted.add(send_base)
+                        send_times[send_base] = time.monotonic()
+                        timer_start = time.monotonic()
+
+                
                 if old_rwnd == 0 and rwnd > 0:
 
                     print("Receiver window reopened!")
@@ -178,6 +230,7 @@ def gbn(sender_socket, receiver_address, packets, initial_rwnd=5000):
         except socket.timeout:
             pass
 
+        
         if (
             rwnd > 0
             and timer_start is not None
@@ -188,15 +241,18 @@ def gbn(sender_socket, receiver_address, packets, initial_rwnd=5000):
 
             retries += 1
 
+            if stats is not None:
+                stats["timeouts"] = stats.get("timeouts", 0) + 1
+
             if retries > MAX_RETRIES:
                 print("Maximum retries reached!")
                 return False
 
             reno.on_timeout()
-            send_times.clear()
 
             print("CWND after timeout:", reno.cwnd)
 
+            # در Timeout تمام بسته‌های تأییدنشده دوباره ارسال می‌شوند
             for seq in range(send_base, next_seq_num):
 
                 sender_socket.sendto(
@@ -206,10 +262,16 @@ def gbn(sender_socket, receiver_address, packets, initial_rwnd=5000):
 
                 print("Retransmitting packet:", seq)
 
+                retransmitted.add(seq)
+                send_times[seq] = time.monotonic()
+
             timer_start = time.monotonic()
 
     print("All packets acknowledged successfully!")
 
-    plot_cwnd(reno.cwnd_history, reno.ssthresh_history)
+    plot_cwnd(
+        reno.cwnd_history,
+        reno.ssthresh_history
+    )
 
     return True
