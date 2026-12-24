@@ -1,3 +1,4 @@
+
 import hashlib
 import os
 import random
@@ -6,13 +7,14 @@ import socket
 import time
 from channel import ChannelSocket
 from control import META, END, request
-from cwnd_plot import plot_cwnd
+from cwnd_plot import plot_cwnd, plot_comparison
 from GBN import gbn
 from selective_repeat import sr
 from packet import Packet, SYN, ACK, DATA
 from send_file import Chunk
 from stop_and_wait import stop_and_wait
 from teardown import close_sender
+from dashboard import Dashboard
 
 RECEIVER = ("127.0.0.1", 9000)
 MODES = {"raw": "raw", "wait_and_stop": "stop_and_wait",
@@ -20,7 +22,7 @@ MODES = {"raw": "raw", "wait_and_stop": "stop_and_wait",
 SYN_TRIES = 5
 
 last_reno = None
-
+dashboard = Dashboard()
 
 def handshake(sock, isn):
     sock.settimeout(0.5)
@@ -47,7 +49,7 @@ def show(mode, status, file, packets="-", seconds="-", speed="- | Goodput: -",
           f"Final EstRTT : {rtt}\nIntegrity : {integrity}")
 
 
-def send(path, mode, loss, corrupt, delay, reorder):
+def send(path, mode, loss, corrupt, delay, reorder, algorithm="reno"):
     global last_reno
 
     size = os.path.getsize(path)
@@ -59,7 +61,15 @@ def send(path, mode, loss, corrupt, delay, reorder):
                for seq, chunk in Chunk(path, isn)]
     name = os.path.basename(path)
     label = f"{name} ({size} bytes)"
-    
+    dashboard.update_dashboard(
+        mode=mode,
+        filename=name,
+        sent=0,
+        ack=0,
+        retries=0,
+        progress=0,
+        status="Starting transmission..."
+    )
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     channel = ChannelSocket(sock, loss, corrupt, delay, reorder, isn)
     stats = {"timeouts": 0, "fast": 0, "reno": None, "estimator": None}
@@ -86,8 +96,11 @@ def send(path, mode, loss, corrupt, delay, reorder):
                 for data in packets:
                     channel.sendto(data, RECEIVER)
                     time.sleep(0.0002)
-            elif mode in ("gbn", "sr"):
-                ok = (gbn if mode == "gbn" else sr)(channel, RECEIVER, packets, stats=stats, isn=isn)
+            elif mode == "gbn":
+                ok = gbn(channel, RECEIVER, packets, stats=stats, isn=isn, algorithm=algorithm)
+                last_reno = stats["reno"]
+            elif mode == "sr":
+                ok = sr(channel, RECEIVER, packets, stats=stats, isn=isn)
                 last_reno = stats["reno"]
             else:
                 ok = stop_and_wait(channel, RECEIVER, packets, stats, isn)
@@ -109,14 +122,56 @@ def send(path, mode, loss, corrupt, delay, reorder):
         if estimator and estimator.estimated_rtt is not None:
             rtt = (f"{estimator.estimated_rtt * 1000:.1f} ms | "
                    f"Final RTO: {estimator.rto * 1000:.1f} ms")
-        safe_seconds = max(seconds, 0.001)
         speed = (f"{channel.data_bytes / 1024 / seconds:.2f} KiB/s | "
                  f"Goodput: {report['size'] / 1024 / seconds:.2f} KiB/s")
         show(mode, "OK", label, counts(), f"{seconds:.2f} s", speed, rtt,
              "MATCH" if report["sha256"] == digest else "MISMATCH")
+
+        if report["sha256"] != digest:
+            return
+
+        return {
+            "seconds": seconds,
+            "goodput": report["size"] / 1024 / seconds,
+            "reno": stats["reno"]
+        }
+
     finally:
         channel.flush()
         sock.close()
+
+
+def compare_cc(path, loss, delay):
+    global last_reno
+
+    previous_reno = last_reno
+
+    try:
+        print("\n[CC] Running TCP Reno...")
+        reno_result = send(path, "gbn", loss, 0, delay, 0, "reno")
+
+        if reno_result is None:
+            print("Reno transmission failed!")
+            return
+
+        print("\n[CC] Running TCP Tahoe...")
+        tahoe_result = send(path, "gbn", loss, 0, delay, 0, "tahoe")
+
+        if tahoe_result is None:
+            print("Tahoe transmission failed!")
+            return
+
+        print("\nCongestion Control Comparison")
+        print(f"{'Algorithm':<12}{'Time (s)':<15}{'Goodput (KiB/s)'}")
+        print(f"{'Reno':<12}{reno_result['seconds']:<15.2f}{reno_result['goodput']:.2f}")
+        print(f"{'Tahoe':<12}{tahoe_result['seconds']:<15.2f}{tahoe_result['goodput']:.2f}")
+
+        plot_comparison(
+            reno_result["reno"].cwnd_history,
+            tahoe_result["reno"].cwnd_history
+        )
+    finally:
+        last_reno = previous_reno
 
 
 def main():
@@ -138,6 +193,30 @@ def main():
                 print("No gbn or sr transfer to plot.")
             else:
                 plot_cwnd(last_reno.cwnd_history, last_reno.ssthresh_history)
+            continue
+
+        if words and words[0] == "compare_cc":
+            path = words[1].strip("\"'") if len(words) > 1 else "-"
+            try:
+                _, _, loss, delay = words
+                loss, delay = map(float, (loss, delay))
+
+                if not (0 <= loss <= 1 and 0 <= delay < float("inf")):
+                    raise ValueError
+
+                with open(path, "rb"):
+                    pass
+
+            except (ValueError, OSError):
+                show("-", "INVALID_INPUT", path)
+                continue
+
+            try:
+                compare_cc(path, loss, delay)
+            except OSError as error:
+                print("Network error:", error)
+                show("gbn", "CONNECTION_ERROR", path)
+
             continue
 
         path = words[1].strip("\"'") if len(words) > 1 else "-"

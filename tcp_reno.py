@@ -53,3 +53,19 @@ class TCPReno:
         self.duplicate_ack_count = 0
         self.state = "SLOW_START"
         self.save_history()
+
+    
+class TCPTahoe(TCPReno):
+    def on_duplicate_ack(self):
+        self.duplicate_ack_count += 1
+
+        if self.duplicate_ack_count == 3:
+            self.ssthresh = max(self.cwnd // 2, MSS)
+            self.cwnd = MSS
+            self.state = "SLOW_START"
+
+            self.save_history()
+            return "FAST_RETRANSMIT"
+
+        self.save_history()
+        return None

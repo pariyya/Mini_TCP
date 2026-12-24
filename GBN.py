@@ -1,14 +1,19 @@
+
 import socket
 import time
 from packet import Packet, ACK, ZWP
-from tcp_reno import TCPReno
+from tcp_reno import TCPReno, TCPTahoe
 from rto import RTOEstimator
 
 MAX_RETRIES = 8
 PROBE_INTERVAL = 1
 
-def gbn(sender_socket, receiver_address, packets, initial_rwnd=65535, stats=None, isn=0):
-    reno = TCPReno()
+def gbn(sender_socket, receiver_address, packets, initial_rwnd=65535, stats=None, isn=0, algorithm="reno"):
+    if algorithm == "tahoe":
+        reno = TCPTahoe()
+    else:
+        reno = TCPReno()
+
     estimator = RTOEstimator()
     stats.update(reno=reno, estimator=estimator)
 
@@ -146,8 +151,13 @@ def gbn(sender_socket, receiver_address, packets, initial_rwnd=65535, stats=None
 
                     if result == "FAST_RETRANSMIT":
                         stats["fast"] += 1
-                        print(f"[FAST_RTX] 3 dup ACKs for Seq #{ack_num - isn} -> [RETRANSMIT] Seq #{ack_num - isn} "
-                              "(ssthresh=cwnd/2, cwnd=ssthresh+3)")
+
+                        if algorithm == "tahoe":
+                            print(f"[FAST_RTX] 3 dup ACKs for Seq #{ack_num - isn} -> [RETRANSMIT] Seq #{ack_num - isn} "
+                                  "(ssthresh=cwnd/2, cwnd=1 MSS)")
+                        else:
+                            print(f"[FAST_RTX] 3 dup ACKs for Seq #{ack_num - isn} -> [RETRANSMIT] Seq #{ack_num - isn} "
+                                  "(ssthresh=cwnd/2, cwnd=ssthresh+3)")
 
                         if send_base < next_seq_num:
                             send_times.clear()
