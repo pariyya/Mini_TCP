@@ -1,4 +1,3 @@
-<<<<<<< Updated upstream
 
 import hashlib
 import os
@@ -245,7 +244,7 @@ def main():
 
 if __name__ == "__main__":
     main()
-=======
+
 import hashlib
 import os
 import random
@@ -414,4 +413,4 @@ def main():
 
 if __name__ == "__main__":
     main()
->>>>>>> Stashed changes
+
