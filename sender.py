@@ -13,14 +13,14 @@ from packet import Packet, SYN, ACK, DATA
 from send_file import Chunk
 from stop_and_wait import stop_and_wait
 from teardown import close_sender
-from dashboard import Dashboard
+
 RECEIVER = ("127.0.0.1", 9000)
 MODES = {"raw": "raw", "wait_and_stop": "stop_and_wait",
          "stop_and_wait": "stop_and_wait", "gbn": "gbn", "sr": "sr"}
 SYN_TRIES = 5
 
 last_reno = None
-dashboard = Dashboard()
+
 
 def handshake(sock, isn):
     sock.settimeout(0.5)
@@ -59,15 +59,7 @@ def send(path, mode, loss, corrupt, delay, reorder):
                for seq, chunk in Chunk(path, isn)]
     name = os.path.basename(path)
     label = f"{name} ({size} bytes)"
-    dashboard.update_dashboard(
-    mode=mode,
-    filename=name,
-    sent=0,
-    ack=0,
-    retries=0,
-    progress=0,
-    status="Starting transmission..."
-   )
+    
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     channel = ChannelSocket(sock, loss, corrupt, delay, reorder, isn)
     stats = {"timeouts": 0, "fast": 0, "reno": None, "estimator": None}
@@ -117,6 +109,7 @@ def send(path, mode, loss, corrupt, delay, reorder):
         if estimator and estimator.estimated_rtt is not None:
             rtt = (f"{estimator.estimated_rtt * 1000:.1f} ms | "
                    f"Final RTO: {estimator.rto * 1000:.1f} ms")
+        safe_seconds = max(seconds, 0.001)
         speed = (f"{channel.data_bytes / 1024 / seconds:.2f} KiB/s | "
                  f"Goodput: {report['size'] / 1024 / seconds:.2f} KiB/s")
         show(mode, "OK", label, counts(), f"{seconds:.2f} s", speed, rtt,
